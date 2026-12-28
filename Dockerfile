@@ -23,8 +23,11 @@ RUN cargo build --release
 # Runtime stage
 FROM debian:bookworm-slim
 
-# Install runtime dependencies
-RUN apt-get update && apt-get install -y \
+# Install runtime dependencies and apply bookworm-security updates
+# (CVE-2026-150246 / DLA-4990-1: passwd/login >= 1:4.13.1+dfsg1-0+deb12u1)
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y \
     ca-certificates \
     iproute2 \
     iptables \
