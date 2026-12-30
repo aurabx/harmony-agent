@@ -6,15 +6,15 @@
 use crate::config::NetworkConfig;
 use crate::error::{Result, WgAgentError};
 use crate::platform::{get_platform, Platform};
-use crate::wireguard::{DeviceConfig, KeyPair, Peer, PeerConfig};
 #[cfg(target_os = "macos")]
 use crate::wireguard::MacOsWgDevice;
 #[cfg(not(target_os = "macos"))]
 use crate::wireguard::WgDevice;
+use crate::wireguard::{DeviceConfig, KeyPair, Peer, PeerConfig};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 /// Tunnel state
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,7 +110,9 @@ impl TunnelConfig {
     pub fn validate(&self) -> Result<()> {
         // Validate interface name
         if self.interface.is_empty() {
-            return Err(WgAgentError::Config("Interface name cannot be empty".to_string()));
+            return Err(WgAgentError::Config(
+                "Interface name cannot be empty".to_string(),
+            ));
         }
 
         // Validate MTU
@@ -143,7 +145,7 @@ enum DeviceWrapper {
 }
 
 impl DeviceWrapper {
-    fn _interface_name(&self) -> &str {
+    fn interface_name(&self) -> &str {
         match self {
             #[cfg(not(target_os = "macos"))]
             DeviceWrapper::Boringtun(d) => d.interface_name(),
@@ -258,7 +260,7 @@ impl Tunnel {
                     error!("Failed to create macOS WireGuard device: {}", e);
                     *self.state.write().await = TunnelState::Error;
                     return Err(e);
-                }
+                },
             };
 
             // Start wireguard-go and configure interface
@@ -266,7 +268,9 @@ impl Tunnel {
                 WgAgentError::Config("Address required for macOS WireGuard".to_string())
             })?;
 
-            let routes: Vec<String> = self.config.peers
+            let routes: Vec<String> = self
+                .config
+                .peers
                 .iter()
                 .flat_map(|p| p.allowed_ips.clone())
                 .collect();
@@ -289,7 +293,7 @@ impl Tunnel {
                     error!("Failed to create WireGuard device: {}", e);
                     *self.state.write().await = TunnelState::Error;
                     return Err(e);
-                }
+                },
             };
             DeviceWrapper::Boringtun(wg_device)
         };
@@ -304,7 +308,10 @@ impl Tunnel {
 
             // Assign IP address to interface if specified
             if let Some(ref address) = self.config.address {
-                debug!("Assigning address {} to interface {}", address, interface_name);
+                debug!(
+                    "Assigning address {} to interface {}",
+                    address, interface_name
+                );
                 if let Err(e) = self.platform.set_address(interface_name, address) {
                     error!("Failed to assign address to interface: {}", e);
                     *self.state.write().await = TunnelState::Error;
@@ -320,27 +327,27 @@ impl Tunnel {
                         peer_config.name,
                         peer_config.allowed_ips.len()
                     );
-                    
-                    if let Err(e) = self.platform.configure_routes(
-                        interface_name,
-                        &peer_config.allowed_ips,
-                    ) {
-                        warn!("Failed to configure routes for peer {}: {}", peer_config.name, e);
+
+                    if let Err(e) = self
+                        .platform
+                        .configure_routes(interface_name, &peer_config.allowed_ips)
+                    {
+                        warn!(
+                            "Failed to configure routes for peer {}: {}",
+                            peer_config.name, e
+                        );
                     }
                 }
             }
 
             // Configure DNS
             if !self.config.dns_servers.is_empty() {
-                debug!(
-                    "Configuring DNS servers: {:?}",
-                    self.config.dns_servers
-                );
-                
-                if let Err(e) = self.platform.configure_dns(
-                    interface_name,
-                    &self.config.dns_servers,
-                ) {
+                debug!("Configuring DNS servers: {:?}", self.config.dns_servers);
+
+                if let Err(e) = self
+                    .platform
+                    .configure_dns(interface_name, &self.config.dns_servers)
+                {
                     warn!("Failed to configure DNS: {}", e);
                 }
             }
@@ -354,10 +361,10 @@ impl Tunnel {
                     peer.activate();
                     peers.insert(peer_config.name.clone(), peer);
                     info!("Peer '{}' initialized and activated", peer_config.name);
-                }
+                },
                 Err(e) => {
                     warn!("Failed to initialize peer '{}': {}", peer_config.name, e);
-                }
+                },
             }
         }
         drop(peers);
@@ -418,10 +425,10 @@ impl Tunnel {
         // Remove routes for all peers
         for peer_config in &self.config.peers {
             if !peer_config.allowed_ips.is_empty() {
-                if let Err(e) = self.platform.remove_routes(
-                    &self.config.interface,
-                    &peer_config.allowed_ips,
-                ) {
+                if let Err(e) = self
+                    .platform
+                    .remove_routes(&self.config.interface, &peer_config.allowed_ips)
+                {
                     warn!(
                         "Failed to remove routes for peer {}: {}",
                         peer_config.name, e
@@ -451,7 +458,7 @@ impl Tunnel {
         // For now, simple approach: stop and restart
         // Future: implement hot-reload for peer changes
         self.stop().await?;
-        
+
         // Create new tunnel with new config
         let new_tunnel = Self::new(new_config)?;
         new_tunnel.start().await?;
@@ -561,7 +568,7 @@ mod tests {
     #[test]
     fn test_tunnel_config_validation() {
         let keypair = KeyPair::generate();
-        
+
         let config = TunnelConfig {
             interface: "wg0".to_string(),
             mtu: 1420,
@@ -577,7 +584,7 @@ mod tests {
     #[test]
     fn test_tunnel_config_invalid_mtu() {
         let keypair = KeyPair::generate();
-        
+
         let config = TunnelConfig {
             interface: "wg0".to_string(),
             mtu: 2000, // Invalid MTU
@@ -593,7 +600,7 @@ mod tests {
     #[test]
     fn test_tunnel_config_empty_interface() {
         let keypair = KeyPair::generate();
-        
+
         let config = TunnelConfig {
             interface: "".to_string(), // Empty interface
             mtu: 1420,
@@ -609,7 +616,7 @@ mod tests {
     #[tokio::test]
     async fn test_tunnel_creation() {
         let keypair = KeyPair::generate();
-        
+
         let config = TunnelConfig {
             interface: "wg0".to_string(),
             mtu: 1420,
@@ -626,7 +633,7 @@ mod tests {
     #[tokio::test]
     async fn test_tunnel_stats() {
         let keypair = KeyPair::generate();
-        
+
         let config = TunnelConfig {
             interface: "wg0".to_string(),
             mtu: 1420,
@@ -638,7 +645,7 @@ mod tests {
 
         let tunnel = Tunnel::new(config).unwrap();
         let stats = tunnel.stats().await;
-        
+
         assert_eq!(stats.interface, "wg0");
         assert_eq!(stats.total_peers, 0);
         assert_eq!(stats.state, TunnelState::Uninitialized);

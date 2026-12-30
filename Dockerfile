@@ -1,5 +1,5 @@
 # Multi-stage Dockerfile for harmony-agent
-FROM rust:1.75-slim as builder
+FROM rust:slim-bookworm as builder
 
 WORKDIR /usr/src/harmony-agent
 
